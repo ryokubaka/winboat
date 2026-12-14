@@ -27,11 +27,26 @@ jobs:
               uses: actions/checkout@v6
             - name: Update USB IDs database
               run: |
-                  echo "Removing old usb.ids file..."
-                  rm -f data/usb.ids
-                  echo "Downloading latest usb.ids from linux-usb.org..."
-                  curl -o data/usb.ids http://www.linux-usb.org/usb.ids
-                  echo "USB IDs database updated successfully"
+                  tmp=$(mktemp)
+                  updated=0
+                  for url in \
+                    "https://raw.githubusercontent.com/usbids/usbids/master/usb.ids" \
+                    "http://www.linux-usb.org/usb.ids"
+                  do
+                    echo "Downloading usb.ids from ${url}..."
+                    if curl --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 60 -o "$tmp" "$url"; then
+                      mv "$tmp" data/usb.ids
+                      echo "USB IDs database updated from ${url}"
+                      updated=1
+                      break
+                    fi
+                    echo "Download failed for ${url}"
+                  done
+                  rm -f "$tmp"
+                  if [ "$updated" -ne 1 ]; then
+                    echo "Could not refresh usb.ids; keeping the copy in the repository"
+                  fi
+                  test -s data/usb.ids
             - name: Show build type
               run: |
                   if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -150,11 +165,26 @@ jobs:
               uses: actions/checkout@v6
             - name: Update USB IDs database
               run: |
-                  echo "Removing old usb.ids file..."
-                  rm -f data/usb.ids
-                  echo "Downloading latest usb.ids from linux-usb.org..."
-                  curl -o data/usb.ids http://www.linux-usb.org/usb.ids
-                  echo "USB IDs database updated successfully"
+                  tmp=$(mktemp)
+                  updated=0
+                  for url in \
+                    "https://raw.githubusercontent.com/usbids/usbids/master/usb.ids" \
+                    "http://www.linux-usb.org/usb.ids"
+                  do
+                    echo "Downloading usb.ids from ${url}..."
+                    if curl --fail --location --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 60 -o "$tmp" "$url"; then
+                      mv "$tmp" data/usb.ids
+                      echo "USB IDs database updated from ${url}"
+                      updated=1
+                      break
+                    fi
+                    echo "Download failed for ${url}"
+                  done
+                  rm -f "$tmp"
+                  if [ "$updated" -ne 1 ]; then
+                    echo "Could not refresh usb.ids; keeping the copy in the repository"
+                  fi
+                  test -s data/usb.ids
             - name: Show build type
               run: |
                   if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
