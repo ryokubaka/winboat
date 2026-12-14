@@ -162,6 +162,8 @@ func getIcon(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	ensureUpdaterInstalled()
+
 	token, err := guestauth.LoadToken()
 	if err != nil {
 		log.Fatalf("Failed to load guest token: %v", err)

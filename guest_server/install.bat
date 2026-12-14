@@ -13,7 +13,9 @@ powershell -ExecutionPolicy Bypass -Command "Add-MpPreference -ExclusionPath '%W
 
 :: Copy the OEM payload into the install directory. This lays down:
 ::   server\   - the Guest Server (updatable)
-::   updater\  - the Guest Server Updater (never updated)
+::   updater\  - the Guest Server Updater
+:: The server zip also bundles server\bootstrap\winboat_guest_server_updater.exe
+:: and registers this service on startup when an older deployment skipped it.
 ::   guest_token, nssm.exe, RDPApps.reg, install.bat
 xcopy "%OEM_DIR%\*" "%WB_DIR%\" /Y /E
 

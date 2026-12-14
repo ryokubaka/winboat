@@ -52,6 +52,10 @@ echo "Building guest server..."
 go build -ldflags="${LDFLAGS[*]}" -o "$DIST/oem/server/winboat_guest_server.exe" ./cmd/server
 echo "Building guest server updater..."
 go build -ldflags="${LDFLAGS[*]}" -o "$DIST/oem/updater/winboat_guest_server_updater.exe" ./cmd/updater
+# Ship the updater inside the server tree so an already-deployed guest can
+# register WinBoatGuestServerUpdater the next time the server starts.
+mkdir -p "$DIST/oem/server/bootstrap"
+cp "$DIST/oem/updater/winboat_guest_server_updater.exe" "$DIST/oem/server/bootstrap/winboat_guest_server_updater.exe"
 
 # Runtime assets that ship inside server\ (these get updated alongside the exe)
 cp scripts/apps.ps1 scripts/get-icon.ps1 scripts/time-sync.bat scripts/enter-pin.ps1 scripts/PinLaunch.cs scripts/wire-pin-helper.bat "$DIST/oem/server/scripts/"
