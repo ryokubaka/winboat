@@ -1,6 +1,6 @@
 {
     "name": "winboat",
-    "version": "0.9.0-smartcard.4",
+    "version": "0.9.3-ryokubaka",
     "description": "Windows for Penguins",
     "type": "module",
     "main": "main/main.js",
@@ -13,7 +13,7 @@
         "build:gs": "bash build-guest-server.sh",
         "build:linux-gs": "bash build-guest-server.sh && bun scripts/build.ts && electron-builder --linux"
     },
-    "repository": "https://github.com/TibixDev/winboat",
+    "repository": "https://github.com/ryokubaka/winboat",
     "author": {
         "name": "TibixDev",
         "url": "https://github.com/TibixDev",
