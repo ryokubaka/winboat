@@ -1,8 +1,10 @@
-import nodeFetch from "node-fetch";
 import { createLogger } from "../utils/log";
 import { WINBOAT_DIR } from "./constants";
 import { isVersionNewer } from "./versionCompare";
 
+// Static ESM import of node-fetch gets bundled with a broken `stream` alias and
+// crashes the renderer before Vue mounts (blank window). Match the rest of the app.
+const nodeFetch: typeof import("node-fetch").default = require("node-fetch");
 const path: typeof import("path") = require("node:path");
 const logger = createLogger(path.join(WINBOAT_DIR, "winboat.log"));
 
@@ -48,10 +50,10 @@ export function resolveUpdateRepository(
     if (owner && name) {
         return { owner, repo: stripGitSuffix(name) };
     }
-    const owner = import.meta.env.VITE_UPDATE_REPO_OWNER as string | undefined;
-    const repo = import.meta.env.VITE_UPDATE_REPO_NAME as string | undefined;
-    if (owner && repo) {
-        return { owner, repo: stripGitSuffix(repo) };
+    const envOwner = import.meta.env.VITE_UPDATE_REPO_OWNER as string | undefined;
+    const envRepo = import.meta.env.VITE_UPDATE_REPO_NAME as string | undefined;
+    if (envOwner && envRepo) {
+        return { owner: envOwner, repo: stripGitSuffix(envRepo) };
     }
     return { owner: "ryokubaka", repo: "winboat" };
 }
