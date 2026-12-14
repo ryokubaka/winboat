@@ -60,7 +60,7 @@ public class PinEntry : Form {
     if (c.ToString()!="Credential Dialog Xaml Host" && t.ToString().IndexOf("Windows Security")<0) return false;
     RECT r; if (!GetWindowRect(h,out r)) return false;
     int w=r.R-r.L, ht=r.B-r.T;
-    return w>=80 && ht>=80 && w<=1600 && ht<=1200;
+    return w>=80 && ht>=80 && w<=8192 && ht<=8192;
   }
   static bool One(IntPtr h, IntPtr l) {
     if (h==skip || target!=IntPtr.Zero || !IsPin(h)) return true;
@@ -79,8 +79,8 @@ public class PinEntry : Form {
     RECT r;
     if (!GetWindowRect(h,out r)) return false;
     int w=r.R-r.L, ht=r.B-r.T;
-    if (c.ToString()=="Credential Dialog Xaml Host" && w>=80 && ht>=80 && w<=1600 && ht<=1200) return false;
-    return w>1600 || ht>1200;
+    if (c.ToString()=="Credential Dialog Xaml Host" && w>=80 && ht>=80) return false;
+    return false;
   }
   static bool DemoteOne(IntPtr h, IntPtr l) {
     if (IsRailBlocker(h)) {
@@ -191,7 +191,7 @@ public class PinEntry : Form {
     if (h==IntPtr.Zero || !IsWindow(h)) return false;
     RECT r; if (!GetWindowRect(h, out r)) return false;
     int w=r.R-r.L, ht=r.B-r.T;
-    return w>=80 && ht>=80 && w<=1600 && ht<=1200;
+    return w>=80 && ht>=80 && w<=8192 && ht<=8192;
   }
   void Dismiss() {
     pinned=IntPtr.Zero; target=IntPtr.Zero;
