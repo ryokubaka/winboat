@@ -186,6 +186,107 @@ function startWindowsAppWindowWatch(wmClass: string): () => void {
     };
 }
 
+const PIN_ENTRY_TITLE = "Enter CAC PIN";
+// Cloaked Windows Security surfaces publish through RAIL as a huge blank layer
+// that stacks above the guest PIN helper. Hide it so the Enter CAC PIN field receives input.
+async function readRailWindowGeometry(
+    windowId: string,
+): Promise<{ viewable: boolean; x: number; y: number; width: number; height: number } | null> {
+    try {
+        const info = (await execFileAsync("xwininfo", ["-id", windowId])).stdout;
+        const x = Number(info.match(/Absolute upper-left X:\s*(\d+)/)?.[1]);
+        const y = Number(info.match(/Absolute upper-left Y:\s*(\d+)/)?.[1]);
+        const width = Number(info.match(/Width:\s*(\d+)/)?.[1]);
+        const height = Number(info.match(/Height:\s*(\d+)/)?.[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) {
+            return null;
+        }
+        return { viewable: info.includes("IsViewable"), x, y, width, height };
+    } catch {
+        return null;
+    }
+}
+
+function startPinRailWatch(): () => void {
+    let stopped = false;
+    const tick = async () => {
+        if (stopped) return;
+        let tree = "";
+        try {
+            tree = (await execFileAsync("xwininfo", ["-root", "-tree"])).stdout;
+        } catch {
+            return;
+        }
+        let pinId = "";
+        let windowsAppId = "";
+        for (const line of tree.split("\n")) {
+            const titled = line.match(RAIL_TITLED_WINDOW);
+            if (!titled) continue;
+            if (titled[2] === PIN_ENTRY_TITLE && Number(titled[4]) >= 80 && Number(titled[5]) >= 80) {
+                pinId = titled[1];
+            }
+            if (titled[2] === "Windows App") {
+                windowsAppId = titled[1];
+            }
+        }
+        if (!pinId) return;
+        for (const line of tree.split("\n")) {
+            const titled = line.match(RAIL_TITLED_WINDOW);
+            if (!titled) continue;
+            const title = titled[2];
+            const width = Number(titled[4]);
+            const height = Number(titled[5]);
+            if (title === PIN_ENTRY_TITLE) continue;
+            if (title === "Windows Security" && (width > 1600 || height > 1200)) {
+                await execFileAsync("xdotool", ["windowunmap", titled[1]]).catch(() => undefined);
+            }
+        }
+        const pin = await readRailWindowGeometry(pinId);
+        if (!pin) return;
+        if (!pin.viewable) {
+            await execFileAsync("xdotool", ["windowmap", "--sync", pinId]).catch(() => undefined);
+        }
+        let displayW = 2560;
+        let displayH = 1440;
+        try {
+            const display = (await execFileAsync("xdotool", ["getdisplaygeometry"])).stdout.trim().split(/\s+/);
+            displayW = Number(display[0]) || displayW;
+            displayH = Number(display[1]) || displayH;
+        } catch {
+            // keep defaults
+        }
+        const offScreen =
+            pin.x + pin.width < 0 ||
+            pin.y + pin.height < 0 ||
+            pin.x > displayW ||
+            pin.y > displayH;
+        if (offScreen || !pin.viewable) {
+            let targetX = Math.max(0, Math.floor((displayW - pin.width) / 2));
+            let targetY = Math.max(0, Math.floor((displayH - pin.height) / 2));
+            if (windowsAppId) {
+                const app = await readRailWindowGeometry(windowsAppId);
+                if (app) {
+                    targetX = app.x + Math.max(0, Math.floor((app.width - pin.width) / 2));
+                    targetY = app.y + Math.max(0, Math.floor((app.height - pin.height) / 2));
+                }
+            }
+            await execFileAsync("xdotool", ["windowmove", "--sync", String(targetX), String(targetY), pinId]).catch(
+                () => undefined,
+            );
+        }
+        await execFileAsync("xdotool", ["windowraise", pinId]).catch(() => undefined);
+        await execFileAsync("xdotool", ["windowactivate", "--sync", pinId]).catch(() => undefined);
+    };
+    const timer = setInterval(() => {
+        void tick();
+    }, 500);
+    void tick();
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+    };
+}
+
 /**
  * For specifying custom behavior when launching an app (e.g. novnc)
  * Maps a {@link WinApp.Path} to a callback, which is called in {@link Winboat.launchApp} if specified
@@ -853,6 +954,7 @@ export class Winboat {
 
         const stopWindowWatch =
             app.Args === WINDOWS_APP_LAUNCH_ARG ? startWindowsAppWindowWatch(`winboat-${cleanAppName}`) : undefined;
+        const stopPinWatch = this.#wbConfig?.config.smartcardEnabled ? startPinRailWatch() : undefined;
         try {
             const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
             logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
@@ -880,6 +982,7 @@ export class Winboat {
             }
         } finally {
             stopWindowWatch?.();
+            stopPinWatch?.();
         }
     }
 

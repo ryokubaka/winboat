@@ -24,6 +24,13 @@ public class PinEntry : Form {
   int sentAt;
   static IntPtr pinned;
   static IntPtr skip;
+  static IntPtr selfHwnd;
+  static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+  static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
+  const uint SWP_NOSIZE = 0x0001;
+  const uint SWP_NOMOVE = 0x0002;
+  const uint SWP_NOACTIVATE = 0x0010;
+  const uint SWP_SHOWWINDOW = 0x0040;
   static byte[] code = new byte[]{83,72,131,236,32,72,137,203,72,139,11,139,83,16,76,139,67,24,69,49,201,72,139,67,8,255,208,72,131,196,32,91,49,192,195};
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc lp, IntPtr l);
   [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -43,6 +50,7 @@ public class PinEntry : Form {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
   [DllImport("kernel32.dll")] static extern bool FreeConsole();
   public struct RECT { public int L,T,R,B; }
@@ -59,6 +67,34 @@ public class PinEntry : Form {
     target=h;
     return true;
   }
+  static bool IsRailBlocker(IntPtr h) {
+    if (h==IntPtr.Zero || h==selfHwnd || h==pinned || !IsWindow(h)) return false;
+    StringBuilder t=new StringBuilder(256);
+    GetWindowText(h,t,256);
+    string title=t.ToString();
+    if (title=="Windows App") return true;
+    if (title.IndexOf("Windows Security")<0) return false;
+    StringBuilder c=new StringBuilder(256);
+    GetClassName(h,c,256);
+    RECT r;
+    if (!GetWindowRect(h,out r)) return false;
+    int w=r.R-r.L, ht=r.B-r.T;
+    if (c.ToString()=="Credential Dialog Xaml Host" && w>=80 && ht>=80 && w<=1600 && ht<=1200) return false;
+    return w>1600 || ht>1200;
+  }
+  static bool DemoteOne(IntPtr h, IntPtr l) {
+    if (IsRailBlocker(h)) {
+      SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    }
+    return true;
+  }
+  static void DemoteBlockers() {
+    EnumWindows(DemoteOne, IntPtr.Zero);
+  }
+  protected override void OnHandleCreated(EventArgs e) {
+    base.OnHandleCreated(e);
+    selfHwnd=Handle;
+  }
   public static void HideConsole() {
     IntPtr h=GetConsoleWindow();
     if (h!=IntPtr.Zero) ShowWindow(h, 0);
@@ -66,22 +102,26 @@ public class PinEntry : Form {
   }
   void BringFront(bool move) {
     if (!IsHandleCreated) return;
-    uint flags=0x0041;
+    DemoteBlockers();
+    uint flags=SWP_NOSIZE|SWP_SHOWWINDOW;
     int x=0, y=0;
-    if (move && target!=IntPtr.Zero) {
-      RECT r;
-      if (GetWindowRect(target, out r)) {
-        int dw=r.R-r.L, dh=r.B-r.T;
-        x=r.L + Math.Max(0, (dw - Width) / 2);
-        y=r.T + Math.Max(0, (dh - Height) / 2);
-      }
+    if (move) {
+      Rectangle wa=Screen.PrimaryScreen.WorkingArea;
+      x=wa.Left + Math.Max(0, (wa.Width - Width) / 2);
+      y=wa.Top + Math.Max(0, (wa.Height - Height) / 2);
     } else {
-      flags |= 0x0002;
+      flags |= SWP_NOMOVE;
     }
-    SetWindowPos(Handle, new IntPtr(-1), x, y, 0, 0, flags);
-    SetForegroundWindow(Handle);
-    Activate();
-    box.Focus();
+    SetWindowPos(Handle, HWND_TOPMOST, x, y, 0, 0, flags);
+    EnsureFocus();
+  }
+  void EnsureFocus() {
+    if (!IsHandleCreated || !Visible) return;
+    if (GetForegroundWindow()!=Handle) {
+      SetForegroundWindow(Handle);
+      Activate();
+    }
+    if (!box.Focused) box.Focus();
   }
   static bool Post(uint msg, long wparam) {
     if (target==IntPtr.Zero) return false;
@@ -133,6 +173,14 @@ public class PinEntry : Form {
     state=new Label(); state.SetBounds(16,120,190,24); state.Text="Waiting for the sign-in dialog.";
     Controls.Add(state);
     var timer=new Timer(); timer.Interval=500; timer.Tick += delegate { Look(); }; timer.Start();
+    var focusTimer=new Timer(); focusTimer.Interval=250;
+    focusTimer.Tick += delegate {
+      if (!Visible || pinned==IntPtr.Zero) return;
+      DemoteBlockers();
+      SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
+      EnsureFocus();
+    };
+    focusTimer.Start();
   }
   void OnClosing(object sender, FormClosingEventArgs e) {
     e.Cancel=true;
