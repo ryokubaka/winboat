@@ -105,13 +105,10 @@ public class PinEntry : Form {
     DemoteBlockers();
     uint flags=SWP_NOSIZE|SWP_SHOWWINDOW;
     int x=0, y=0;
-    if (move && target!=IntPtr.Zero) {
-      RECT r;
-      if (GetWindowRect(target, out r)) {
-        int dw=r.R-r.L, dh=r.B-r.T;
-        x=r.L + Math.Max(0, (dw - Width) / 2);
-        y=r.T + Math.Max(0, (dh - Height) / 2);
-      }
+    if (move) {
+      Rectangle wa=Screen.PrimaryScreen.WorkingArea;
+      x=wa.Left + Math.Max(0, (wa.Width - Width) / 2);
+      y=wa.Top + Math.Max(0, (wa.Height - Height) / 2);
     } else {
       flags |= SWP_NOMOVE;
     }
