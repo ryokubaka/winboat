@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, session, dialog } from "electron";
 import { join } from "path";
 import { initialize, enable } from "@electron/remote/main/index.js";
 import Store from "electron-store";
+import { registerAppUpdateHandlers } from "./appUpdate.js";
 
 initialize();
 
@@ -107,6 +108,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+    registerAppUpdateHandlers();
     createWindow();
 
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {

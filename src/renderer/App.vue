@@ -47,19 +47,23 @@
                         <li>Press Win + R or search for <code>Run</code>, type in <code>services.msc</code></li>
                         <li>Stop the <code>WinBoatGuestServer</code> service by right clicking and pressing "Stop"</li>
                         <li>
-                            Download the new Guest Server from
+                            Download
                             <a
+                                v-if="guestServerZipUrl"
                                 @click="openAnchorLink"
-                                href="https://github.com/TibixDev/winboat/releases"
+                                :href="guestServerZipUrl"
                                 target="_blank"
                                 rel="noopener noreferrer"
                             >
-                                https://github.com/TibixDev/winboat/releases
+                                <strong>winboat_guest_server.zip</strong> </a
+                            ><span v-else><strong>winboat_guest_server.zip</strong></span>
+                            for version <strong>{{ appVer }}</strong> from your fork's releases page
+                            <a @click="openAnchorLink" :href="releasesUrl" target="_blank" rel="noopener noreferrer">
+                                {{ releasesUrl }}
                             </a>
-                            , you should pick version <strong>{{ appVer }}</strong>
                         </li>
                         <li>Navigate to <code>C:\Program Files\WinBoat\server</code> and delete the contents</li>
-                        <li>Extract the freshly downloaded zip into the same folder</li>
+                        <li>Extract <code>winboat_guest_server.zip</code> into the same folder</li>
                         <li>
                             Start the <code>WinBoatGuestServer</code> service by right clicking and pressing "Start"
                         </li>
@@ -103,6 +107,14 @@
                     <Icon class="size-5" icon="mdi:remote-desktop"></Icon>
                     <span class="font-semibold text-center"> RDP Session Active </span>
                 </div>
+                <RouterLink
+                    v-if="appUpdateAvailable"
+                    to="/about"
+                    class="w-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white !mt-0 py-2 px-3 flex flex-row items-center justify-center gap-2 text-sm font-semibold hover:brightness-110"
+                >
+                    <Icon class="size-5" icon="mdi:cloud-download" />
+                    Update v{{ appUpdateVersion }} available
+                </RouterLink>
                 <div class="flex flex-row gap-4 items-center p-4">
                     <img class="w-16 rounded-full" src="/img/pfp.svg" alt="Profile" />
                     <div>
@@ -162,6 +174,12 @@ import { WinboatConfig } from "./lib/config";
 import { USBManager } from "./lib/usbmanager";
 import { NOVNC_URL } from "./lib/constants";
 import { performAutoMigrations } from "./lib/migrate";
+import {
+    checkForAppUpdate,
+    fetchAppReleaseForVersion,
+    releasesPageUrl,
+    resolveUpdateRepository,
+} from "./lib/releaseFeed";
 const { BrowserWindow }: typeof import("@electron/remote") = require("@electron/remote");
 const os: typeof import("os") = require("node:os");
 
@@ -174,8 +192,13 @@ let wbConfig: WinboatConfig | null;
 
 let updateTimeout: NodeJS.Timeout | null = null;
 const manualUpdateRequired = ref(false);
-const MANUAL_UPDATE_TIMEOUT = 60000; // 60 seconds
+// Guest updater can stop the Windows service for up to 60s and health-check for 45s.
+const MANUAL_UPDATE_TIMEOUT = 180_000;
 const updateDialog = useTemplateRef("updateDialog");
+const releasesUrl = ref("https://github.com/ryokubaka/winboat/releases");
+const guestServerZipUrl = ref("");
+const appUpdateAvailable = ref(false);
+const appUpdateVersion = ref("");
 
 onMounted(async () => {
     const winboatInstalled = await isInstalled();
@@ -191,6 +214,13 @@ onMounted(async () => {
 
         // After migrations, go to home
         $router.push("/home");
+
+        releasesUrl.value = releasesPageUrl(resolveUpdateRepository(wbConfig.config));
+        const appRelease = await fetchAppReleaseForVersion(appVer, wbConfig.config);
+        guestServerZipUrl.value = appRelease?.guestServerZipUrl ?? "";
+        const updateCheck = await checkForAppUpdate(appVer, wbConfig.config);
+        appUpdateAvailable.value = updateCheck.updateAvailable;
+        appUpdateVersion.value = updateCheck.release?.version ?? "";
     } else {
         console.log("Not installed, redirecting to setup...");
         $router.push("/setup");
@@ -198,22 +228,29 @@ onMounted(async () => {
 
     // Watch for guest server updates and show dialog
     watch(
-        () => winboat?.isUpdatingGuestServer.value,
-        isUpdating => {
+        () => [winboat?.isUpdatingGuestServer.value, winboat?.guestServerUpdateFailed.value] as const,
+        ([isUpdating, failed]) => {
             if (isUpdating === true) {
-                updateDialog.value!.showModal();
-                // Prepare the timeout to show manual update required after 45 seconds
-                updateTimeout = setTimeout(() => {
-                    manualUpdateRequired.value = true;
-                }, MANUAL_UPDATE_TIMEOUT);
-            } else {
-                // Clear the timeout if the update finished before the timeout
-                if (updateTimeout) {
-                    clearTimeout(updateTimeout);
-                    updateTimeout = null;
-                }
                 manualUpdateRequired.value = false;
+                updateDialog.value!.showModal();
+                if (updateTimeout) clearTimeout(updateTimeout);
+                updateTimeout = setTimeout(() => {
+                    if (winboat?.isUpdatingGuestServer.value) {
+                        manualUpdateRequired.value = true;
+                    }
+                }, MANUAL_UPDATE_TIMEOUT);
+                return;
             }
+            if (updateTimeout) {
+                clearTimeout(updateTimeout);
+                updateTimeout = null;
+            }
+            if (failed === true) {
+                manualUpdateRequired.value = true;
+                updateDialog.value!.showModal();
+                return;
+            }
+            manualUpdateRequired.value = false;
         },
     );
 });

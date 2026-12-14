@@ -399,6 +399,34 @@
                     type="switch"
                     v-model:value="wbConfig.config.disableAnimations"
                 />
+
+                <template v-if="wbConfig.config.advancedFeatures">
+                    <ConfigCard
+                        icon="mdi:cloud-download-outline"
+                        title="Update repository (GitHub)"
+                        desc="Optional override for in-app update checks. Leave blank to use the repository this build was packaged from (e.g. your fork)."
+                        type="custom"
+                    >
+                        <div class="flex flex-col gap-2 w-full max-w-md">
+                            <x-input
+                                type="text"
+                                class="!max-w-full"
+                                :value="wbConfig.config.updateRepoOwner ?? ''"
+                                @input="(e: any) => (wbConfig.config.updateRepoOwner = e.target.value)"
+                            >
+                                <x-label>GitHub owner</x-label>
+                            </x-input>
+                            <x-input
+                                type="text"
+                                class="!max-w-full"
+                                :value="wbConfig.config.updateRepoName ?? ''"
+                                @input="(e: any) => (wbConfig.config.updateRepoName = e.target.value)"
+                            >
+                                <x-label>GitHub repository</x-label>
+                            </x-input>
+                        </div>
+                    </ConfigCard>
+                </template>
             </div>
         </div>
 
