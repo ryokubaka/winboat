@@ -2,6 +2,8 @@
 
 Fork release succeeding **0.9.0-smartcard.2** (ryokubaka/winboat). Replaces the `0.9.0-smartcard.N` pre-release line with a single fork version id.
 
+**0.9.4-ryokubaka** adds in-app updates (About → Check for updates) against the GitHub repository baked in at build time (`package.json` `repository`), with an optional Settings override under Advanced.
+
 ## Install / upgrade
 
 Build artifacts follow `package.json` version (`.deb` may show `0.9.3-ryokubaka`).

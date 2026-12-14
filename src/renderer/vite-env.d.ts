@@ -1,5 +1,11 @@
 /// <reference types="vite/client" />
 
+interface ImportMetaEnv {
+    readonly VITE_APP_VERSION: string;
+    readonly VITE_UPDATE_REPO_OWNER: string;
+    readonly VITE_UPDATE_REPO_NAME: string;
+}
+
 declare module "*.vue" {
     import type { DefineComponent } from "vue";
     const component: DefineComponent<{}, {}, any>;

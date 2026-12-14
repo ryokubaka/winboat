@@ -48,13 +48,8 @@
                         <li>Stop the <code>WinBoatGuestServer</code> service by right clicking and pressing "Stop"</li>
                         <li>
                             Download the new Guest Server from
-                            <a
-                                @click="openAnchorLink"
-                                href="https://github.com/TibixDev/winboat/releases"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                https://github.com/TibixDev/winboat/releases
+                            <a @click="openAnchorLink" :href="releasesUrl" target="_blank" rel="noopener noreferrer">
+                                {{ releasesUrl }}
                             </a>
                             , you should pick version <strong>{{ appVer }}</strong>
                         </li>
@@ -103,6 +98,14 @@
                     <Icon class="size-5" icon="mdi:remote-desktop"></Icon>
                     <span class="font-semibold text-center"> RDP Session Active </span>
                 </div>
+                <RouterLink
+                    v-if="appUpdateAvailable"
+                    to="/about"
+                    class="w-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white !mt-0 py-2 px-3 flex flex-row items-center justify-center gap-2 text-sm font-semibold hover:brightness-110"
+                >
+                    <Icon class="size-5" icon="mdi:cloud-download" />
+                    Update v{{ appUpdateVersion }} available
+                </RouterLink>
                 <div class="flex flex-row gap-4 items-center p-4">
                     <img class="w-16 rounded-full" src="/img/pfp.svg" alt="Profile" />
                     <div>
@@ -162,6 +165,7 @@ import { WinboatConfig } from "./lib/config";
 import { USBManager } from "./lib/usbmanager";
 import { NOVNC_URL } from "./lib/constants";
 import { performAutoMigrations } from "./lib/migrate";
+import { checkForAppUpdate, releasesPageUrl, resolveUpdateRepository } from "./lib/releaseFeed";
 const { BrowserWindow }: typeof import("@electron/remote") = require("@electron/remote");
 const os: typeof import("os") = require("node:os");
 
@@ -176,6 +180,9 @@ let updateTimeout: NodeJS.Timeout | null = null;
 const manualUpdateRequired = ref(false);
 const MANUAL_UPDATE_TIMEOUT = 60000; // 60 seconds
 const updateDialog = useTemplateRef("updateDialog");
+const releasesUrl = ref("https://github.com/ryokubaka/winboat/releases");
+const appUpdateAvailable = ref(false);
+const appUpdateVersion = ref("");
 
 onMounted(async () => {
     const winboatInstalled = await isInstalled();
@@ -191,6 +198,11 @@ onMounted(async () => {
 
         // After migrations, go to home
         $router.push("/home");
+
+        releasesUrl.value = releasesPageUrl(resolveUpdateRepository(wbConfig.config));
+        const updateCheck = await checkForAppUpdate(appVer, wbConfig.config);
+        appUpdateAvailable.value = updateCheck.updateAvailable;
+        appUpdateVersion.value = updateCheck.release?.version ?? "";
     } else {
         console.log("Not installed, redirecting to setup...");
         $router.push("/setup");

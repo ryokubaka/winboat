@@ -71,6 +71,9 @@ export type WinboatConfigObj = {
     containerRuntime: ContainerRuntimes;
     versionData: WinboatVersionData;
     appsSortOrder: string;
+    /** Optional GitHub owner/name override for in-app update checks. */
+    updateRepoOwner?: string;
+    updateRepoName?: string;
 };
 
 const currentVersion = new WinboatVersion(import.meta.env.VITE_APP_VERSION);
