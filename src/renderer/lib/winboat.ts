@@ -186,6 +186,58 @@ function startWindowsAppWindowWatch(wmClass: string): () => void {
     };
 }
 
+const PIN_ENTRY_TITLE = "Enter CAC PIN";
+// Cloaked Windows Security surfaces publish through RAIL as a huge blank layer
+// that stacks above the guest PIN helper. Hide it so the Enter CAC PIN field receives input.
+function startPinRailWatch(): () => void {
+    let stopped = false;
+    const tick = async () => {
+        if (stopped) return;
+        let tree = "";
+        try {
+            tree = (await execFileAsync("xwininfo", ["-root", "-tree"])).stdout;
+        } catch {
+            return;
+        }
+        let pinId = "";
+        for (const line of tree.split("\n")) {
+            const titled = line.match(RAIL_TITLED_WINDOW);
+            if (!titled || titled[2] !== PIN_ENTRY_TITLE) continue;
+            pinId = titled[1];
+            const width = Number(titled[4]);
+            const height = Number(titled[5]);
+            if (width < 80 || height < 80) continue;
+            break;
+        }
+        if (!pinId) return;
+        for (const line of tree.split("\n")) {
+            const titled = line.match(RAIL_TITLED_WINDOW);
+            if (!titled) continue;
+            const title = titled[2];
+            const width = Number(titled[4]);
+            const height = Number(titled[5]);
+            if (title === PIN_ENTRY_TITLE) continue;
+            if (title === "Windows App") {
+                await execFileAsync("xdotool", ["windowlower", titled[1]]).catch(() => undefined);
+                continue;
+            }
+            if (title === "Windows Security" && (width > 1600 || height > 1200)) {
+                await execFileAsync("xdotool", ["windowunmap", titled[1]]).catch(() => undefined);
+            }
+        }
+        await execFileAsync("xdotool", ["windowraise", pinId]).catch(() => undefined);
+        await execFileAsync("xdotool", ["windowactivate", "--sync", pinId]).catch(() => undefined);
+    };
+    const timer = setInterval(() => {
+        void tick();
+    }, 500);
+    void tick();
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+    };
+}
+
 /**
  * For specifying custom behavior when launching an app (e.g. novnc)
  * Maps a {@link WinApp.Path} to a callback, which is called in {@link Winboat.launchApp} if specified
@@ -853,6 +905,7 @@ export class Winboat {
 
         const stopWindowWatch =
             app.Args === WINDOWS_APP_LAUNCH_ARG ? startWindowsAppWindowWatch(`winboat-${cleanAppName}`) : undefined;
+        const stopPinWatch = this.#wbConfig?.config.smartcardEnabled ? startPinRailWatch() : undefined;
         try {
             const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
             logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
@@ -880,6 +933,7 @@ export class Winboat {
             }
         } finally {
             stopWindowWatch?.();
+            stopPinWatch?.();
         }
     }
 
