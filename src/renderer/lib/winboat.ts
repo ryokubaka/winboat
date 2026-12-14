@@ -32,10 +32,8 @@ enum CustomAppCommands {
 
 // Microsoft Windows App (the AVD / Windows 365 client). The Store package still
 // uses the Windows365 family name; the Start Menu label is "Windows App".
-// LaunchUwp.exe activates this AUMID. Publishing explorer.exe shell:AppsFolder
-// makes Explorer the RemoteApp window, so Windows App never opens.
 const WINDOWS_APP_AUMID = "MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
-const UWP_LAUNCHER = "C:\\Program Files\\WinBoat\\server\\scripts\\LaunchUwp.exe";
+const WINDOWS_APP_LAUNCH_ARG = `shell:AppsFolder\\${WINDOWS_APP_AUMID}`;
 const WINDOWS_APP_ICON =
     "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAACgElEQVR4nO3bUVLCMBRAUXDcjSxQVyALxPXgh8OH0NKEJC9J7z3/TrXv9rXF4XCQJElEx9CjfV6uoceb2fkUMpu2B3Hg9TQKok0ADr6dyiHUDcDBx6kUQp0AHHw/hSG8Ff8CDr+vwvNfFoDDH0PBHF5bHw5+XJm3hPwN4PDHljmfvAAc/hwy5lT+EKippQfg1T+XxHmlBeDw55Qwt+0AHP7cNubnMwDc8wC8+vfhyRzdAHDrAXj178vKPN0AcMsBePXv08Jc3QBwBgBnAHCPAXj/37e7+boB4AwAzgDgDADOAOAMAM4A4AwA7j36gNfvj+hDTuf49RN2LDcAnAHAGQCcAcAZAJwBwBkAnAHAGQBc+CeBWyI/BetlpE9D3QBwBgBnAHAGAGcAcAYAN9xr4EivSARuADgDgDMAOAOAMwA4A4Ab7jXQ/wbGcgPAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZANxwXw4d6YuTBG4AuPAACF//LhF9ftwAcF0CcAss63Feum0AI/iv1/noegswgj89z0P318DbH098/RvhAugewM0IJ4PItwA4A4AzADgDgHsM4Hw6dvg9FOVuvm4AOAOAMwC45QB8Dtinhbm6AeDWA3AL7MvKPN0AcM8DcAvsw5M5ugHgtgNwC8xtY35pG8AI5pQwt/RbgBHMJXFePgPA5QXgFphDxpzyN4ARjC1zPmXD/Lxci35e9bx4YZY9A7gNxlAwh/KHQCPoq/D81x2et4Q4lS68NlevIbRTeeO2Xd+GUE+jW23s/dsg0vlsJUlq6xfJZIBumI2e9QAAAABJRU5ErkJggg==";
 
@@ -76,8 +74,8 @@ const presetApps: WinApp[] = [
         Name: "Windows App",
         Icon: WINDOWS_APP_ICON,
         Source: "internal",
-        Path: UWP_LAUNCHER,
-        Args: WINDOWS_APP_AUMID,
+        Path: "explorer.exe",
+        Args: WINDOWS_APP_LAUNCH_ARG,
         Usage: 0,
     },
 ];
@@ -101,6 +99,92 @@ const stockArgs = [
 const useOriginalIfUndefinedOrNull = (test: string | undefined, original: string) => {
     return test ?? original;
 };
+
+// FreeRDP rejects a quote that is not the first character of a comma-separated
+// /app field (`cmd:"..."`), then starts the program with no arguments. Explorer
+// with no arguments opens a folder. Packaged apps need the shell:AppsFolder
+// command passed through unquoted.
+function remoteAppArgument(program: string, name: string, args: string): string {
+    const fields = [`program:${program}`, `name:${name}`];
+    const command = args.trim();
+    if (command) {
+        fields.push(`cmd:${command}`);
+    }
+    return `/app:${fields.join(",")}`;
+}
+
+const RAIL_TITLED_WINDOW = /^\s+(0x[0-9a-f]+) "([^"]*)": \("[^"]*" "([^"]*)"\)\s+(\d+)x(\d+)/i;
+const RAIL_UNTITLED_WINDOW = /^\s+(0x[0-9a-f]+) \(has no name\): \("[^"]*" "([^"]*)"\)\s+(\d+)x(\d+)/i;
+// Shell surfaces published because the RemoteApp program is explorer.exe.
+// They are not the AVD desktop, and Program Manager covers the whole screen.
+const RAIL_SHELL_TITLES = new Set([
+    "Program Manager",
+    "Windows Shell Experience Host",
+    "Windows Widgets",
+    "Rdptray",
+    "New notification",
+    "RemoteApp Marker Window",
+]);
+
+// explorer.exe RemoteApp publishes the whole shell. An AVD login then shows the
+// real desktop plus a blank frame. The blank frame covers the desktop, and the
+// window manager leaves the desktop iconic while it is still painted, so clicks
+// never arrive. Hide the blank frame and restore the desktop while it is iconic.
+function startWindowsAppWindowWatch(wmClass: string): () => void {
+    let stopped = false;
+    const tick = async () => {
+        if (stopped) return;
+        let tree = "";
+        try {
+            tree = (await execFileAsync("xwininfo", ["-root", "-tree"])).stdout;
+        } catch {
+            return;
+        }
+        let desktopId = "";
+        let desktopArea = 0;
+        for (const line of tree.split("\n")) {
+            const untitled = line.match(RAIL_UNTITLED_WINDOW);
+            if (untitled && untitled[2] === wmClass) {
+                const width = Number(untitled[3]);
+                const height = Number(untitled[4]);
+                if (width > 400 && height > 400) {
+                    await execFileAsync("xdotool", ["windowunmap", untitled[1]]).catch(() => undefined);
+                }
+                continue;
+            }
+            const titled = line.match(RAIL_TITLED_WINDOW);
+            if (!titled || titled[3] !== wmClass || titled[2] === "") continue;
+            if (titled[2] === "Program Manager") {
+                await execFileAsync("xdotool", ["windowunmap", titled[1]]).catch(() => undefined);
+                continue;
+            }
+            if (RAIL_SHELL_TITLES.has(titled[2])) continue;
+            const area = Number(titled[4]) * Number(titled[5]);
+            if (area > desktopArea) {
+                desktopArea = area;
+                desktopId = titled[1];
+            }
+        }
+        if (!desktopId) return;
+        try {
+            const state = (await execFileAsync("xprop", ["-id", desktopId, "WM_STATE"])).stdout;
+            const mapped = (await execFileAsync("xwininfo", ["-id", desktopId])).stdout.includes("IsViewable");
+            if (mapped && state.includes("Iconic")) {
+                await execFileAsync("xdotool", ["windowactivate", "--sync", desktopId]);
+            }
+        } catch {
+            return;
+        }
+    };
+    const timer = setInterval(() => {
+        void tick();
+    }, 1000);
+    void tick();
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+    };
+}
 
 /**
  * For specifying custom behavior when launching an app (e.g. novnc)
@@ -132,7 +216,7 @@ class AppManager {
     async updateAppCache(options: { forceRead?: boolean } = {}) {
         const res = await nodeFetch(`${WINBOAT_API_URL}/apps`, { headers: guestAuthHeaders() });
         const newApps = ((await res.json()) as WinApp[]).filter(
-            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_AUMID,
+            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_LAUNCH_ARG,
         );
         newApps.push(...presetApps, ...this.#wbConfig!.config.customApps);
 
@@ -753,7 +837,7 @@ export class Winboat {
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.MultiMon ? "/multimon" : "",
                 `/scale-desktop:${this.#wbConfig?.config.scaleDesktop ?? 100}`,
                 `/wm-class:winboat-${cleanAppName}`,
-                `/app:program:${app.Path},name:${cleanAppName},cmd:"${app.Args}"`,
+                remoteAppArgument(app.Path, cleanAppName, app.Args),
             ]);
         }
 
@@ -767,6 +851,8 @@ export class Winboat {
             return;
         }
 
+        const stopWindowWatch =
+            app.Args === WINDOWS_APP_LAUNCH_ARG ? startWindowsAppWindowWatch(`winboat-${cleanAppName}`) : undefined;
         try {
             const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
             logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
@@ -792,6 +878,8 @@ export class Winboat {
                     logger.warn(`FreeRDP process returned error code '${execError.code}'`);
                 }
             }
+        } finally {
+            stopWindowWatch?.();
         }
     }
 
