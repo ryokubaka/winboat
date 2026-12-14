@@ -69,6 +69,59 @@ function pickAsset(assets: GitHubReleaseAsset[], pattern: RegExp): string | null
     return match?.browser_download_url ?? null;
 }
 
+function releaseFromGithubJson(body: {
+    tag_name: string;
+    html_url: string;
+    published_at: string;
+    assets: GitHubReleaseAsset[];
+}): AppReleaseInfo {
+    const assets = body.assets ?? [];
+    return {
+        version: tagToVersion(body.tag_name),
+        tag: body.tag_name,
+        htmlUrl: body.html_url,
+        publishedAt: body.published_at,
+        debDownloadUrl: pickLinuxDeb(assets),
+        appImageDownloadUrl: pickAsset(assets, /winboat-.*\.AppImage$/i),
+        guestServerZipUrl: pickAsset(assets, /winboat_guest_server\.zip$/i),
+    };
+}
+
+async function fetchReleaseJson(url: string): Promise<AppReleaseInfo | null> {
+    try {
+        const res = await nodeFetch(url, {
+            headers: { Accept: "application/vnd.github+json", "User-Agent": "WinBoat" },
+        });
+        if (res.status === 404) return null;
+        if (!res.ok) {
+            logger.warn(`Release fetch failed: HTTP ${res.status} for ${url}`);
+            return null;
+        }
+        const body = (await res.json()) as {
+            tag_name: string;
+            html_url: string;
+            published_at: string;
+            assets: GitHubReleaseAsset[];
+        };
+        return releaseFromGithubJson(body);
+    } catch (error) {
+        logger.warn(`Release fetch error: ${error instanceof Error ? error.message : String(error)}`);
+        return null;
+    }
+}
+
+export async function fetchAppReleaseForVersion(
+    version: string,
+    config?: UpdateRepositoryOverride | null,
+): Promise<AppReleaseInfo | null> {
+    const repository = resolveUpdateRepository(config);
+    const tag = version.trim().startsWith("v") ? version.trim() : `v${version.trim()}`;
+    const byTag = `https://api.github.com/repos/${repository.owner}/${repository.repo}/releases/tags/${encodeURIComponent(tag)}`;
+    const tagged = await fetchReleaseJson(byTag);
+    if (tagged) return tagged;
+    return fetchLatestAppRelease(repository);
+}
+
 function pickLinuxDeb(assets: GitHubReleaseAsset[]): string | null {
     const arch =
         process.arch === "arm64" ? "arm64" : process.arch === "ia32" ? "i386" : "amd64";
@@ -80,35 +133,7 @@ export async function fetchLatestAppRelease(
     repository: UpdateRepository,
 ): Promise<AppReleaseInfo | null> {
     const url = `https://api.github.com/repos/${repository.owner}/${repository.repo}/releases/latest`;
-    try {
-        const res = await nodeFetch(url, {
-            headers: { Accept: "application/vnd.github+json", "User-Agent": "WinBoat" },
-        });
-        if (res.status === 404) return null;
-        if (!res.ok) {
-            logger.warn(`Release check failed: HTTP ${res.status} for ${url}`);
-            return null;
-        }
-        const body = (await res.json()) as {
-            tag_name: string;
-            html_url: string;
-            published_at: string;
-            assets: GitHubReleaseAsset[];
-        };
-        const assets = body.assets ?? [];
-        return {
-            version: tagToVersion(body.tag_name),
-            tag: body.tag_name,
-            htmlUrl: body.html_url,
-            publishedAt: body.published_at,
-            debDownloadUrl: pickLinuxDeb(assets),
-            appImageDownloadUrl: pickAsset(assets, /winboat-.*\.AppImage$/i),
-            guestServerZipUrl: pickAsset(assets, /winboat_guest_server\.zip$/i),
-        };
-    } catch (error) {
-        logger.warn(`Release check error: ${error instanceof Error ? error.message : String(error)}`);
-        return null;
-    }
+    return fetchReleaseJson(url);
 }
 
 export async function checkForAppUpdate(

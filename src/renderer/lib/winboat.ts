@@ -433,6 +433,7 @@ export class Winboat {
     // Variables
     isOnline: Ref<boolean> = ref(false);
     isUpdatingGuestServer: Ref<boolean> = ref(false);
+    guestServerUpdateFailed: Ref<boolean> = ref(false);
     containerStatus: Ref<ContainerStatus> = ref(ContainerStatus.EXITED);
     containerActionLoading: Ref<boolean> = ref(false);
     rdpConnected: Ref<boolean> = ref(false);
@@ -1003,9 +1004,12 @@ export class Winboat {
         //    applies it atomically and rolls back if the new server fails to come
         //    up. Auth is the shared token; the raw zip is the request body.
         this.isUpdatingGuestServer.value = true;
+        this.guestServerUpdateFailed.value = false;
         const zipPath = guestServerUpdateZipPath();
         logger.info(`Sending update payload to the Guest Server Updater: ${zipPath}`);
 
+        const updateTimeoutMs = 300_000;
+        const timeout = AbortSignal.timeout(updateTimeoutMs);
         try {
             const res = await nodeFetch(`${WINBOAT_UPDATE_URL}/update`, {
                 method: "POST",
@@ -1014,6 +1018,7 @@ export class Winboat {
                     "Content-Type": "application/octet-stream",
                 },
                 body: fs.createReadStream(zipPath),
+                signal: timeout,
             });
             if (res.status !== 200) {
                 throw new Error(`Updater returned ${res.status}: ${await res.text()}`);
@@ -1022,6 +1027,7 @@ export class Winboat {
         } catch (e) {
             logger.error("Failed to apply Guest Server update");
             logger.error(e);
+            this.guestServerUpdateFailed.value = true;
             this.isUpdatingGuestServer.value = false;
             throw e;
         }
@@ -1040,6 +1046,7 @@ export class Winboat {
             logger.info("Update completed, Winboat Guest Server is online");
         } else {
             logger.error("Guest Server did not report healthy within the timeout after update");
+            this.guestServerUpdateFailed.value = true;
         }
 
         this.isUpdatingGuestServer.value = false;
